@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Роза из слов</title>
+<meta name="claude:search" content="Анимация розы из букв: цветок распускается, вращается и рассыпается в частицы, внизу бежит код. Можно вписать свою фразу. ASCII-арт, цветок в подарок.">
+<style>
+:root{color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html,body{height:100%;margin:0;background:#000;color:#aab;font:13px ui-monospace,Menlo,monospace}
+body{display:flex;flex-direction:column;align-items:center}
+canvas{flex:1;min-height:0;width:100%;max-width:600px}
+input{background:#000;color:#ff5fa8;border:0;border-bottom:1px solid #633;font:16px ui-monospace,monospace;text-align:center;padding:6px}
+pre{width:min(94%,560px);height:22%;overflow:hidden;background:#14141c;border-radius:10px;margin:8px 0;padding:10px;box-sizing:border-box;font-size:11px}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Роза из букв"></canvas>
+<input id="w" value="Люблю тебя, Яна" maxlength="30" aria-label="Ваша фраза">
+<pre id="code"></pre>
+<script>
+const cv=document.getElementById('c'),g=cv.getContext('2d'),inp=document.getElementById('w'),pre=document.getElementById('code');
+const N=76,CELL=8,SIZE=N*CELL;cv.width=cv.height=SIZE;cv.style.objectFit='contain';
+const LAYERS=[[3,.30],[4,.44],[5,.60],[5,.78],[6,.96]];
+const clamp=x=>Math.max(0,Math.min(1,x)),ease=x=>{x=clamp(x);return x*x*(3-2*x)};
+function petal(layer,i,u,v,bloom){
+  const [k,len]=LAYERS[layer];
+  const phi=2*Math.PI*i/k+layer*0.97;
+  const tilt=0.12+(0.22+layer*0.3)*bloom;          // раскрытие
+  const w=len*(3.6/k)*Math.sin(Math.PI*(0.12+0.72*u))*0.9;
+  const curl=0.22*len*Math.pow(u,4)*bloom;          // отгиб края
+  const cup=0.22*len*v*v*u;
+  const r=0.03*layer+u*len*Math.sin(tilt)+curl-cup*0.5;
+  const z=u*len*Math.cos(tilt)-curl*0.6+cup-layer*0.09;
+  const s=v*w*0.5;
+  return [r*Math.cos(phi)-s*Math.sin(phi), r*Math.sin(phi)+s*Math.cos(phi), z];
+}
+const zbuf=new Float32Array(N*N),col=new Array(N*N);
+let parts=null;
+function render(t){
+  const bloom=ease(t/5),grow=0.15+0.85*ease(t/3),rot=t*0.25,T=0.42;
+  const cr=Math.cos(rot),sr=Math.sin(rot),ct=Math.cos(T),st=Math.sin(T);
+  zbuf.fill(-1e9);col.fill(null);
+  const view=p=>{const x=p[0]*cr-p[1]*sr,y=p[0]*sr+p[1]*cr;
+    return [x,y*ct-p[2]*st,p[2]*ct+y*st]};
+  LAYERS.forEach(([k],layer)=>{
+    for(let i=0;i<k;i++)for(let a=0;a<=44;a++)for(let b=0;b<=44;b++){
+      const u=a/44,v=b/22-1;
+      const p=view(petal(layer,i,u,v,bloom));
+      const x=Math.round(N/2+p[0]*N*0.47*grow),y=Math.round(N*0.48+p[1]*N*0.47*grow),n=y*N+x;
+      if(x<0||y<0||x>=N||y>=N||p[2]<=zbuf[n])continue;
+      zbuf[n]=p[2];
+      const edge=u>0.93||Math.abs(v)>0.88;
+      const light=clamp(0.2+0.55*u+0.35*Math.sin(layer*2.1+i*2.4+v*1.6+0.6)-(u<0.25?0.2:0));
+      const hi=ease((light-0.7)/0.3);
+      col[n]=edge?'#4a0724':`hsl(332,${90-hi*40}%,${18+light*40+hi*34}%)`;
+    }
+  });
+}
+function draw(word,t){
+  g.clearRect(0,0,SIZE,SIZE);g.font='bold 9px monospace';
+  if(t<11){
+    render(t);parts=null;
+    for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+      const c=col[y*N+x];if(!c)continue;
+      g.fillStyle=c;g.fillText(word[(x+y*3)%word.length],x*CELL,y*CELL);
+    }
+  }else{
+    if(!parts){parts=[];col.forEach((c,n)=>{if(c){const x=n%N*CELL,y=(n/N|0)*CELL;
+      parts.push({x,y,c,ch:word[(n%N+(n/N|0)*3)%word.length],vx:(x-SIZE/2)*(Math.random()*.5),vy:(y-SIZE/2)*(Math.random()*.5)-20,p:Math.random()*7})}})}
+    const d=t-11;
+    g.globalAlpha=clamp(1-d/3.5);
+    for(const q of parts){g.fillStyle=q.c;g.fillText(q.ch,q.x+q.vx*d+Math.sin(d*3+q.p)*14*d,q.y+q.vy*d)}
+    g.globalAlpha=1;
+  }
+}
+const src=(petal+'\n\n'+render+'\n\n'+draw).split('\n');
+let start=performance.now(),line=-1;
+cv.onclick=()=>{start=performance.now();parts=null};
+function frame(now){
+  const t=((now-start)/1000)%15;
+  draw((inp.value.trim()||'Люблю тебя, Яна')+' ',Math.max(0,t));
+  const l=Math.floor(t*4)%src.length;
+  if(l!==line){line=l;pre.textContent=src.slice(l,l+14).join('\n')}
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
